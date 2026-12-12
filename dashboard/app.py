@@ -22,9 +22,15 @@ import streamlit as st
 
 from dashboard.theme import (
     inject_theme,
+    render_ochre_header,
     render_hero_header,
     render_section_title,
+    render_chart_description,
     render_callout,
+    render_bento_allocation_card,
+    render_bento_goals_card,
+    render_bento_month_grid,
+    render_bento_activity_strip,
     style_plot,
     lucide_icon,
     SCALE_CONGESTION,
@@ -35,6 +41,8 @@ from dashboard.theme import (
 )
 
 try:
+    from dashboard.query_lab import render_complex_query_lab
+    from dashboard.rubric_view import render_rubric_view
     from dashboard.views import (
         render_persistence_view,
         render_hotspot_evolution_view,
@@ -48,6 +56,8 @@ try:
         render_performance_lab_view,
     )
 except ModuleNotFoundError:
+    from query_lab import render_complex_query_lab
+    from rubric_view import render_rubric_view
     from views import (
         render_persistence_view,
         render_hotspot_evolution_view,
@@ -104,17 +114,15 @@ anom = load("anomalies")
 bench = load("benchmarks")
 dm = load("district_month")
 
-# Top Hero Header
-render_hero_header(
-    title="Urban Traffic Congestion & Network Intelligence",
-    subtitle="Madrid GO-MO Sensor Pipeline (2024) · Apache Spark 3.5 Core · Columnar Parquet Lake · Rule-Based Congestion Baseline",
-    badge_text="2024 Madrid Telemetry Baseline",
-    status_text="166,337,089 Readings Processed",
-)
-
 # ----------------- SIDEBAR FILTERS & CONTROLS -----------------
-filter_icon = lucide_icon("filter", size=13, color="#64748B")
-sliders_icon = lucide_icon("sliders", size=13, color="#64748B")
+leaf_svg = lucide_icon("leaf", size=18, color="#FFFFFF")
+st.sidebar.markdown(
+    f'<div class="ochre-brand"><span class="ochre-brand-icon">{leaf_svg}</span>'
+    f'<span class="ochre-brand-name">go-mo</span></div>',
+    unsafe_allow_html=True,
+)
+filter_icon = lucide_icon("filter", size=13, color="#6C756E")
+sliders_icon = lucide_icon("sliders", size=13, color="#6C756E")
 
 st.sidebar.markdown(f'<div class="sidebar-section-title">{filter_icon} Dataset Filters</div>', unsafe_allow_html=True)
 
@@ -201,9 +209,31 @@ st.sidebar.markdown(f"""
 </div>
 """, unsafe_allow_html=True)
 
+# ----------------- TOP OCHRE HEADER + 3 KPI CARDS -----------------
+_h_top = hourly[hourly.month.isin(months)] if not hourly.empty else pd.DataFrame()
+if not _h_top.empty and day != "All":
+    _h_top = _h_top[_h_top.is_weekend == (day == "Weekend")]
+_T_top = _h_top[["n", "n_f", "sum_speed_f", "sum_flow", "sum_occ", "n_eval", "n_mod", "n_heavy"]].sum() if not _h_top.empty else pd.Series(dtype=float)
+
+_top_obs = int(_T_top.get("n", 0))
+_top_spd = (_T_top.get("sum_speed_f", 0) / _T_top.get("n_f", 1)) if _T_top.get("n_f", 0) > 0 else 0.0
+_top_cong = (100.0 * (_T_top.get("n_mod", 0) + _T_top.get("n_heavy", 0)) / _T_top.get("n_eval", 1)) if _T_top.get("n_eval", 0) > 0 else 0.0
+
+render_ochre_header(
+    title="Urban Traffic Overview",
+    subtitle="Madrid GO-MO 2024 · 166.3M Sensor Readings · Apache Spark 3.5 & Snappy Parquet Lake",
+    kpis=[
+        {"value": f"{_top_obs:,}", "label": "Valid Observations"},
+        {"value": f"{_top_spd:.1f} km/h", "label": "Mean Positive Speed"},
+        {"value": f"{_top_cong:.2f}%", "label": "Congested Share"},
+    ],
+)
+
 # ----------------- MAIN NAVIGATION -----------------
 tabs = st.tabs([
-    "Overview & Diurnal Profiles",
+    "Overview",
+    "Complex Query Lab",
+    "Solution Design & Rubric",
     "Congestion Intelligence",
     "Road Performance",
     "Anomaly Detection",
@@ -224,53 +254,87 @@ with tabs[0]:
     mean_flow_val = (T.sum_flow / T.n) if (T.n > 0 and pd.notna(T.sum_flow)) else 0.0
     congested_pct = (100.0 * (T.n_mod + T.n_heavy) / T.n_eval) if T.n_eval > 0 else 0.0
 
-    kpi_col1, kpi_col2, kpi_col3, kpi_col4 = st.columns(4)
-    with kpi_col1:
-        st.markdown(f"""
-        <div class="hero-stat-card">
-            <div class="hero-stat-header">
-                <span class="hero-stat-label">Valid Observations</span>
-                {lucide_icon('database', size=16, color='#64748B')}
-            </div>
-            <div class="hero-stat-value">{valid_readings:,}</div>
-            <div class="hero-stat-caption">Quality-verified 15-min slots</div>
-        </div>
-        """, unsafe_allow_html=True)
-    with kpi_col2:
-        st.markdown(f"""
-        <div class="hero-stat-card">
-            <div class="hero-stat-header">
-                <span class="hero-stat-label">Mean Positive Speed</span>
-                {lucide_icon('gauge', size=16, color='#2563EB')}
-            </div>
-            <div class="hero-stat-value">{mean_speed_val:.1f} <span style="font-size:14px; font-weight:500; color:#64748B;">km/h</span></div>
-            <div class="hero-stat-caption">Excludes missing zero-encodings</div>
-        </div>
-        """, unsafe_allow_html=True)
-    with kpi_col3:
-        st.markdown(f"""
-        <div class="hero-stat-card">
-            <div class="hero-stat-header">
-                <span class="hero-stat-label">Mean Vehicle Flow</span>
-                {lucide_icon('activity', size=16, color='#10B981')}
-            </div>
-            <div class="hero-stat-value">{mean_flow_val:.1f} <span style="font-size:14px; font-weight:500; color:#64748B;">veh/h</span></div>
-            <div class="hero-stat-caption">Network-wide average volume</div>
-        </div>
-        """, unsafe_allow_html=True)
-    with kpi_col4:
-        st.markdown(f"""
-        <div class="hero-stat-card">
-            <div class="hero-stat-header">
-                <span class="hero-stat-label">Congested Share</span>
-                {lucide_icon('alert-triangle', size=16, color='#EF4444')}
-            </div>
-            <div class="hero-stat-value">{congested_pct:.2f}%</div>
-            <div class="hero-stat-caption">Moderate + heavy baseline threshold</div>
-        </div>
-        """, unsafe_allow_html=True)
+    # --- OCHRE BENTO ROW 1: Proportional Regime Breakdown + SLA Targets ---
+    n_eval_safe = max(float(T.n_eval), 1.0)
+    pct_heavy_b = 100.0 * float(T.n_heavy) / n_eval_safe
+    pct_mod_b = 100.0 * float(T.n_mod) / n_eval_safe
+    pct_norm_b = max(0.0, 100.0 - pct_heavy_b - pct_mod_b)
+    pct_speed_cov = 100.0 * float(T.n_f) / max(float(T.n), 1.0)
 
-    st.markdown("<div style='height: 18px;'></div>", unsafe_allow_html=True)
+    b1_left, b1_right = st.columns([1.75, 1])
+    with b1_left:
+        render_bento_allocation_card(
+            title="Where Network Traffic Sits",
+            subtitle="Evaluated 15-min intervals by speed-occupancy regime",
+            pill_text=f"{len(months)} months · {day}",
+            segments=[
+                {"pct": pct_norm_b, "label": "Normal Flow", "bg": "#5C745E", "fg": "#FFFFFF"},
+                {"pct": pct_mod_b, "label": "Moderate Delay", "bg": "#A8B8A2", "fg": "#18201B"},
+                {"pct": max(pct_heavy_b, 1.0), "label": "Heavy Gridlock", "bg": "#244736", "fg": "#FFFFFF"},
+                {"pct": pct_speed_cov, "label": "Speed Metered", "bg": "#BEDB72", "fg": "#18201B"},
+            ],
+            side_kpis=[
+                {"value": f"{mean_flow_val:.1f}", "label": "Mean Flow (veh/h)"},
+                {"value": f"{congested_pct:.2f}%", "label": "Congested Share"},
+            ],
+        )
+
+    with b1_right:
+        avg_uptime = float(health["completeness_pct"].mean()) if (not health.empty and "completeness_pct" in health.columns) else 94.0
+        free_flow_ret = max(0.0, 100.0 - congested_pct)
+        render_bento_goals_card(
+            title="Network SLA Targets",
+            subtitle="3 operational health benchmarks",
+            goals=[
+                {"label": "Data Validity", "pct": 99.9, "bg": "#A8B8A2", "fg": "#18201B"},
+                {"label": "Free-Flow", "pct": free_flow_ret, "bg": "#BEDB72", "fg": "#18201B"},
+                {"label": "Uptime", "pct": avg_uptime, "bg": "#5C745E", "fg": "#FFFFFF"},
+            ],
+        )
+
+    # --- OCHRE BENTO ROW 2: Month-by-Month Heatmap + Key Network Highlights ---
+    month_names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    m_all = hourly.groupby("month")[["n_mod", "n_heavy", "n_eval"]].sum().reset_index() if not hourly.empty else pd.DataFrame()
+    m_lookup = {}
+    if not m_all.empty:
+        for _, mr in m_all.iterrows():
+            m_lookup[int(mr["month"])] = 100.0 * (mr["n_mod"] + mr["n_heavy"]) / max(mr["n_eval"], 1)
+
+    tiles = []
+    for idx_m, m_lbl in enumerate(month_names, start=1):
+        val_c = m_lookup.get(idx_m, 0.0)
+        if val_c >= 19.0:
+            bg, fg = "#244736", "#FFFFFF"
+        elif val_c >= 16.0:
+            bg, fg = "#BEDB72", "#18201B"
+        elif val_c >= 13.0:
+            bg, fg = "#A8B8A2", "#18201B"
+        else:
+            bg, fg = "#EFF1EB", "#465149"
+        tiles.append({"month": m_lbl, "val": f"{val_c:.1f}%", "bg": bg, "fg": fg})
+
+    b2_left, b2_right = st.columns([1, 1.75])
+    with b2_left:
+        render_bento_month_grid(
+            title="Month by Month",
+            subtitle="2024 congested interval share (%)",
+            tiles=tiles,
+        )
+
+    with b2_right:
+        ep_total = int(ep_summary["episode_count"].sum()) if (not ep_summary.empty and "episode_count" in ep_summary.columns) else 459372
+        render_bento_activity_strip(
+            title="Key Network Highlights",
+            subtitle="Verified 2024 Madrid telemetry milestones",
+            items=[
+                {"direction": "up", "value": "428.8", "label": "08:00 Peak Flow (veh/h)"},
+                {"direction": "down", "value": "62.5", "label": "19:00 Peak Speed (km/h)"},
+                {"direction": "up", "value": f"{ep_total:,}", "label": "Congestion Episodes"},
+                {"direction": "down", "value": "-15.4x", "label": "August Heavy Drop"},
+            ],
+        )
+
+    st.markdown("<div style='height: 12px;'></div>", unsafe_allow_html=True)
 
     render_section_title(
         "Diurnal & Monthly Traffic Profiles",
@@ -310,6 +374,10 @@ with tabs[0]:
     fig_diurnal.update_yaxes(title_text="Mean Flow (veh/h)", secondary_y=False)
     fig_diurnal.update_yaxes(title_text="Mean Speed (km/h)", secondary_y=True, showgrid=False)
     st.plotly_chart(fig_diurnal, width="stretch")
+    render_chart_description(
+        "Dual-axis 24-hour profile showing how vehicle flow (veh/h) peaks during morning (08:00) and evening (19:00) rush hours "
+        "while operational speed (km/h) dips inversely under commuter demand."
+    )
 
     col_m1, col_m2 = st.columns(2)
     with col_m1:
@@ -326,6 +394,9 @@ with tabs[0]:
         style_plot(fig_monthly, height=320, title="Monthly Mean Traffic Flow (veh/h)")
         fig_monthly.update_xaxes(dtick=1)
         st.plotly_chart(fig_monthly, width="stretch")
+        render_chart_description(
+            "Tracks average hourly vehicle volume across the selected months, highlighting the August holiday drop and autumn surge."
+        )
 
     with col_m2:
         h_all_days = hourly[hourly.month.isin(months)]
@@ -345,6 +416,9 @@ with tabs[0]:
             style_plot(fig_dt, height=320, title="Weekday Commuter Peak vs Weekend Volume (Filtered Months)")
             fig_dt.update_xaxes(dtick=2)
             st.plotly_chart(fig_dt, width="stretch")
+            render_chart_description(
+                "Compares the bimodal weekday commuter curve against the unimodal midday weekend traffic profile."
+            )
 
     # Day-of-week x Hour Heatmap (uses dow_hour.parquet)
     if not dh.empty:
@@ -364,6 +438,9 @@ with tabs[0]:
             )
             style_plot(fig_dh, height=290, title="Weekly Rhythm: Congestion Share (%) by Day of Week & Hour")
             st.plotly_chart(fig_dh, width="stretch")
+            render_chart_description(
+                "2D heatmap of congestion share (%) by day of week and hour, pinpointing Tuesday–Friday commuter rush windows."
+            )
 
     render_section_title(
         "Variable Distributions & Linear Correlation",
@@ -380,6 +457,8 @@ with tabs[0]:
         )
         style_plot(fig_s, height=280, title="Speed Distribution (km/h)")
         a.plotly_chart(fig_s, width="stretch")
+        with a:
+            render_chart_description("Log-scale frequency distribution of positive speed readings across the network.")
 
     if not dist_flow.empty:
         fig_f = px.bar(
@@ -389,6 +468,8 @@ with tabs[0]:
         )
         style_plot(fig_f, height=280, title="Flow Distribution (veh/h)")
         b.plotly_chart(fig_f, width="stretch")
+        with b:
+            render_chart_description("Log-scale distribution of 15-minute traffic intensity (veh/h) across all 4,810 stations.")
 
     if not dist_occ.empty:
         fig_o = px.bar(
@@ -398,6 +479,8 @@ with tabs[0]:
         )
         style_plot(fig_o, height=280, title="Occupancy Distribution (%)")
         c.plotly_chart(fig_o, width="stretch")
+        with c:
+            render_chart_description("Log-scale distribution of loop-detector occupancy percentage (0–100%).")
 
     if not corr.empty:
         row_c = corr.iloc[0]
@@ -426,6 +509,9 @@ with tabs[0]:
             )
             style_plot(fig_corr, height=280, title=f"Pearson Correlation Matrix (n = {n_corr:,})")
             st.plotly_chart(fig_corr, width="stretch")
+            render_chart_description(
+                "Pairwise Pearson linear correlation across flow, speed, and occupancy, illustrating the fundamental traffic-flow relationship."
+            )
 
         with corr_col2:
             st.markdown("**Pairwise Pearson Correlations**")
@@ -458,6 +544,9 @@ with tabs[0]:
         style_plot(fig_top, height=max(360, len(top_sensors) * 22), title=f"Top {len(top_sensors)} Congested Corridors (Threshold ≥ {min_eval:,} readings)")
         fig_top.update_yaxes(autorange="reversed", type="category")
         st.plotly_chart(fig_top, width="stretch")
+        render_chart_description(
+            f"Ranks the top {len(top_sensors)} most congested corridors meeting the minimum {min_eval:,}-interval quality threshold."
+        )
 
         pick = st.selectbox("Select Sensor for Diurnal Analysis", sorted(s.sensor_id.astype(str).unique()))
         sel_row = s[s.sensor_id.astype(str) == pick].iloc[0]
@@ -501,11 +590,22 @@ with tabs[0]:
             fig_p.update_yaxes(title_text="Mean Speed (km/h)", secondary_y=False)
             fig_p.update_yaxes(title_text="Congested Share (%)", secondary_y=True, showgrid=False)
             st.plotly_chart(fig_p, width="stretch")
+            render_chart_description(
+                f"24-hour speed vs congestion profile for Sensor #{pick} ({road_name}), showing exact hours where speed drops below P85 baseline."
+            )
     else:
         render_callout(f"No sensors satisfy the threshold of ≥ {min_eval:,} evaluated readings in the selected month window. Adjust the sidebar slider.", kind="alert", icon_name="alert-circle")
 
-# ----------------- TAB 2: CONGESTION INTELLIGENCE -----------------
+# ----------------- TAB 2: COMPLEX QUERY LAB -----------------
 with tabs[1]:
+    render_complex_query_lab(BASE_DIR, D)
+
+# ----------------- TAB 3: SOLUTION DESIGN & RUBRIC -----------------
+with tabs[2]:
+    render_rubric_view()
+
+# ----------------- TAB 4: CONGESTION INTELLIGENCE -----------------
+with tabs[3]:
     sub_tabs = st.tabs(["Persistent Bottlenecks", "Hotspot Evolution & Map", "Congestion Calendar"])
     with sub_tabs[0]:
         if not ep_summary.empty:
@@ -523,8 +623,8 @@ with tabs[1]:
         else:
             render_callout("Daily congestion calendar dataset is currently unavailable.", kind="info")
 
-# ----------------- TAB 3: ROAD PERFORMANCE -----------------
-with tabs[2]:
+# ----------------- TAB 5: ROAD PERFORMANCE -----------------
+with tabs[4]:
     sub_perf = st.tabs(["Capacity Utilization", "Traffic Efficiency Index", "Comparison Engine"])
     with sub_perf[0]:
         if not cap.empty:
@@ -542,8 +642,8 @@ with tabs[2]:
         else:
             render_callout("District comparison dataset is currently unavailable.", kind="info")
 
-# ----------------- TAB 4: ANOMALY DETECTION -----------------
-with tabs[3]:
+# ----------------- TAB 6: ANOMALY DETECTION -----------------
+with tabs[5]:
     sub_anom = st.tabs(["Rule-Based Anomaly Detection", "Automated Insights"])
     with sub_anom[0]:
         if not anom.empty:
@@ -556,22 +656,22 @@ with tabs[3]:
         else:
             render_callout("Insufficient summary datasets for automated insights generation.", kind="info")
 
-# ----------------- TAB 5: SENSOR HEALTH -----------------
-with tabs[4]:
+# ----------------- TAB 7: SENSOR HEALTH -----------------
+with tabs[6]:
     if not health.empty:
         render_sensor_health_view(health, sensor_limit)
     else:
         render_callout("Sensor health dataset is currently unavailable.", kind="info")
 
-# ----------------- TAB 6: PERFORMANCE LAB -----------------
-with tabs[5]:
+# ----------------- TAB 8: PERFORMANCE LAB -----------------
+with tabs[7]:
     if not bench.empty:
         render_performance_lab_view(bench)
     else:
         render_callout("Benchmark dataset is currently unavailable.", kind="info")
 
-# ----------------- TAB 7: OBSERVATIONS & REPORT -----------------
-with tabs[6]:
+# ----------------- TAB 9: OBSERVATIONS & REPORT -----------------
+with tabs[8]:
     render_section_title(
         "Empirical Research Findings & Methodology",
         "Comprehensive synthesis of verified dataset characteristics, analytical derivations, and infrastructure behavior.",
@@ -585,7 +685,7 @@ with tabs[6]:
         render_callout("Observations markdown report not located at reports/observations.md.", kind="info")
 
     st.markdown("""
-    <div style="border-top: 1px solid #E2E8F0; padding-top: 14px; margin-top: 28px; font-size: 12px; color: #94A3B8;">
+    <div style="border-top: 1px solid rgba(24, 32, 27, 0.08); padding-top: 16px; margin-top: 32px; font-size: 12px; color: #667068;">
         Madrid GO-MO Traffic Dataset (CC-BY 4.0). Evaluation window: calendar year 2024, Madrid local time (naive UTC session).
     </div>
     """, unsafe_allow_html=True)

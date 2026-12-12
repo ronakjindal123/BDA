@@ -13,6 +13,7 @@ from dashboard.theme import (
     style_plot,
     render_section_title,
     render_callout,
+    render_chart_description,
     SCALE_CONGESTION,
     SCALE_FLOW,
     SCALE_UTILIZATION,
@@ -102,6 +103,10 @@ def render_persistence_view(ep_summary: pd.DataFrame, ep_top: pd.DataFrame, sens
     style_plot(fig, height=max(380, len(top_persistent) * 24), title=f"Top {len(top_persistent)} Persistent Bottlenecks by Cumulative Congested Hours")
     fig.update_yaxes(autorange="reversed", type="category")
     st.plotly_chart(fig, width="stretch")
+    render_chart_description(
+        "Ranks the top sensors by total cumulative hours spent in moderate or heavy congestion across 2024, "
+        "distinguishing chronic bottlenecks from brief transient delays."
+    )
 
     st.markdown(f"**Bottleneck Summary Table (Top {len(top_persistent)} Sensors)**")
     display_cols = ["sensor_id", "osm_name", "district", "episode_count", "total_congested_hours", "avg_episode_min", "max_episode_min", "pct_observed_time_congested", "worst_ratio"]
@@ -242,6 +247,10 @@ def render_hotspot_evolution_view(sm: pd.DataFrame, ep_summary: pd.DataFrame, mo
             ),
         )
         st.plotly_chart(fig, width="stretch")
+        render_chart_description(
+            "Geospatial map of Madrid traffic stations sized and colored by congestion or heavy-gridlock intensity "
+            "within the selected month window, highlighting M-30 and central arterial clusters."
+        )
     else:
         render_callout("No spatial geographic coordinates found for the selected sensor subset.", kind="alert", icon_name="alert-circle")
 
@@ -316,6 +325,10 @@ def render_congestion_calendar_view(daily: pd.DataFrame, months: list):
     style_plot(fig, height=420, title=f"Daily Network Matrix: {metric_option}")
     fig.update_yaxes(autorange="reversed")
     st.plotly_chart(fig, width="stretch")
+    render_chart_description(
+        "Calendar heatmap plotting daily network behavior across all 12 months and 31 days of 2024, "
+        "visually exposing the August holiday lull and the September–October commuter surge."
+    )
 
     render_callout(
         f"<strong>Window Summary:</strong> Across the {len(df)} selected days, congestion peaked on "
@@ -384,6 +397,10 @@ def render_capacity_utilization_view(cap: pd.DataFrame, sensor_limit: int):
     style_plot(fig, height=max(380, len(top_cap) * 24), title=f"Top {len(top_cap)} Corridors by Peak Capacity Utilization")
     fig.update_yaxes(autorange="reversed", type="category")
     st.plotly_chart(fig, width="stretch")
+    render_chart_description(
+        "Compares observed peak hourly flow against theoretical lane capacity (1,800 veh/h per lane) "
+        "to pinpoint road segments operating near or above saturation (>85% utilization)."
+    )
 
     st.markdown("**District-Level Capacity & Lane Aggregate**")
     dist_cap = calculable.dropna(subset=["district"]).groupby("district").agg(
@@ -475,6 +492,10 @@ def render_traffic_efficiency_view(eff: pd.DataFrame, sensor_limit: int):
     )
     style_plot(fig, height=340, title="Distribution of Traffic Efficiency Index across Madrid Network")
     st.plotly_chart(fig, width="stretch")
+    render_chart_description(
+        "Histogram of the composite Traffic Efficiency Index (0–100) combining speed retention (40%), "
+        "congestion freedom (35%), and balanced capacity utilization (25%) across all evaluated sensors."
+    )
 
 
 # ==============================================================================
@@ -562,6 +583,9 @@ def render_comparison_engine_view(
             )
             style_plot(fig_cong, height=350, title=f"Monthly Congestion Share: District {d1} vs {d2}")
             st.plotly_chart(fig_cong, width="stretch")
+            render_chart_description(
+                f"Side-by-side monthly trajectory of congested reading share (%) between District {d1} and District {d2}."
+            )
 
         with ch2:
             fig_flow = px.line(
@@ -574,6 +598,9 @@ def render_comparison_engine_view(
             )
             style_plot(fig_flow, height=350, title=f"Monthly Mean Flow: District {d1} vs {d2}")
             st.plotly_chart(fig_flow, width="stretch")
+            render_chart_description(
+                f"Side-by-side monthly average vehicle flow (veh/h) comparing demand volume in District {d1} vs District {d2}."
+            )
 
     elif comp_type == "Sensor vs Sensor":
         # Prefer sensors with evaluated congestion / speed telemetry
@@ -628,6 +655,9 @@ def render_comparison_engine_view(
             )
             style_plot(fig_spd, height=350, title=f"Hourly Speed Profile: {s1} vs {s2}")
             st.plotly_chart(fig_spd, width="stretch")
+            render_chart_description(
+                f"24-hour mean operational speed curve comparing Sensor {s1} and Sensor {s2} across commuter peaks."
+            )
 
         with sc2:
             fig_cg = px.line(
@@ -640,6 +670,9 @@ def render_comparison_engine_view(
             )
             style_plot(fig_cg, height=350, title=f"Hourly Congestion Share: {s1} vs {s2}")
             st.plotly_chart(fig_cg, width="stretch")
+            render_chart_description(
+                f"24-hour percentage of congested intervals comparing Sensor {s1} against Sensor {s2}."
+            )
 
     elif comp_type == "Weekday vs Weekend":
         if hourly is not None and not hourly.empty:
@@ -681,6 +714,9 @@ def render_comparison_engine_view(
             )
             style_plot(fig_f, height=350, title="Hourly Vehicle Flow: Weekday vs Weekend")
             st.plotly_chart(fig_f, width="stretch")
+            render_chart_description(
+                "Contrasts the bimodal weekday commuter peaks (08:00 & 19:00) against the unimodal weekend midday curve."
+            )
 
         with c2:
             fig_c = px.line(
@@ -694,6 +730,9 @@ def render_comparison_engine_view(
             )
             style_plot(fig_c, height=350, title="Hourly Congestion Share: Weekday vs Weekend")
             st.plotly_chart(fig_c, width="stretch")
+            render_chart_description(
+                "Shows how weekend congestion remains low and flat compared to sharp weekday morning and evening spikes."
+            )
 
 
 # ==============================================================================
@@ -743,6 +782,10 @@ def render_anomalies_view(anom: pd.DataFrame, sensor_limit: int):
     )
     style_plot(fig_anom, height=320, title="Statistical Outlier Distribution by Hour of Day & Z-Score")
     st.plotly_chart(fig_anom, width="stretch")
+    render_chart_description(
+        "Scatter plot of statistical flow/speed anomalies (|Z-score| >= threshold) by hour of day, "
+        "identifying unusual traffic surges or sudden drops."
+    )
 
     display_anom = filtered.reindex(filtered["z_score"].abs().sort_values(ascending=False).index).head(sensor_limit)
     st.markdown(f"**Flagged Outlier Incidents (Top {len(display_anom)} by |Z-Score|)**")
@@ -849,6 +892,9 @@ def render_sensor_health_view(health: pd.DataFrame, sensor_limit: int):
     )
     style_plot(fig, height=320, title="Distribution of Sensor Telemetry Completeness (% of 35,136 intervals)")
     st.plotly_chart(fig, width="stretch")
+    render_chart_description(
+        "Distribution of sensor uptime completeness across the 35,136 expected 15-minute slots in leap year 2024."
+    )
 
     f1, f2, f3 = st.columns([1.5, 1, 1.5])
     with f1:
@@ -938,6 +984,9 @@ def render_performance_lab_view(bench: pd.DataFrame):
         style_plot(fig1, height=320, title="I/O Query Runtime: Raw CSV vs Partitioned Parquet")
         fig1.update_yaxes(autorange="reversed", type="category")
         st.plotly_chart(fig1, width="stretch")
+        render_chart_description(
+            "Measures Spark wall-clock query runtime speedup when reading month-partitioned Snappy Parquet vs raw CSV."
+        )
 
     with col2:
         fig2 = px.bar(
@@ -952,6 +1001,9 @@ def render_performance_lab_view(bench: pd.DataFrame):
         style_plot(fig2, height=320, title="Storage Footprint: Raw Text CSV vs Snappy Parquet")
         fig2.update_yaxes(autorange="reversed", type="category")
         st.plotly_chart(fig2, width="stretch")
+        render_chart_description(
+            "Compares disk storage size between raw uncompressed CSV (6.35 GB) and Snappy-compressed Parquet (1.26 GB)."
+        )
 
     if len(bench) > 4:
         tune_bench = bench.iloc[4:].copy()
@@ -967,6 +1019,9 @@ def render_performance_lab_view(bench: pd.DataFrame):
         style_plot(fig3, height=340, title="Spark Execution Tuning: In-Memory Cache, Shuffle Partitions & Zstd")
         fig3.update_yaxes(autorange="reversed", type="category")
         st.plotly_chart(fig3, width="stretch")
+        render_chart_description(
+            "Evaluates Spark execution tuning across in-memory caching, shuffle partition counts, and Zstd vs Snappy codecs."
+        )
 
     st.markdown("**Complete Benchmark Telemetry Table**")
     st.dataframe(
