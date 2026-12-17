@@ -3,6 +3,7 @@
 Production-grade SaaS analytics interface with Lucide vector icons,
 dual-axis diurnal profiles, interactive spatial maps, and full filter wiring.
 """
+import json
 import os
 import sys
 
@@ -43,6 +44,12 @@ from dashboard.theme import (
 try:
     from dashboard.query_lab import render_complex_query_lab
     from dashboard.rubric_view import render_rubric_view
+    from dashboard.forecast_views import (
+        render_short_term_forecast_view,
+        render_virtual_speed_view,
+        render_clustering_and_spillback_view,
+        render_what_if_simulator_view,
+    )
     from dashboard.views import (
         render_persistence_view,
         render_hotspot_evolution_view,
@@ -58,6 +65,12 @@ try:
 except ModuleNotFoundError:
     from query_lab import render_complex_query_lab
     from rubric_view import render_rubric_view
+    from forecast_views import (
+        render_short_term_forecast_view,
+        render_virtual_speed_view,
+        render_clustering_and_spillback_view,
+        render_what_if_simulator_view,
+    )
     from views import (
         render_persistence_view,
         render_hotspot_evolution_view,
@@ -94,6 +107,15 @@ def mean(numerator, denominator):
     return numerator / denominator.clip(lower=1)
 
 
+@st.cache_data
+def load_json(name: str) -> dict:
+    path = os.path.join(REPORTS, name)
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
 # Load core pre-computed tables
 hourly = load("hourly")
 dh = load("dow_hour")
@@ -113,6 +135,19 @@ eff = load("traffic_efficiency")
 anom = load("anomalies")
 bench = load("benchmarks")
 dm = load("district_month")
+
+# Load predictive & enrichment tables
+virtual_net = load("virtual_speed_network")
+forecast_horizons = load("forecast_horizons")
+daily_forecast = load("daily_forecast")
+sensor_clusters = load("sensor_clusters")
+cluster_profiles = load("cluster_profiles")
+spillback_edges = load("spillback_edges")
+corridor_metrics = load("corridor_metrics")
+sensor_drift = load("sensor_drift")
+calendar_impact = load("calendar_impact")
+virtual_metrics = load_json("virtual_speed_metrics.json")
+forecast_metrics = load_json("forecast_metrics.json")
 
 # ----------------- SIDEBAR FILTERS & CONTROLS -----------------
 leaf_svg = lucide_icon("leaf", size=18, color="#FFFFFF")
@@ -232,6 +267,7 @@ render_ochre_header(
 # ----------------- MAIN NAVIGATION -----------------
 tabs = st.tabs([
     "Overview",
+    "Predictions & Forecasting",
     "Complex Query Lab",
     "Solution Design & Rubric",
     "Congestion Intelligence",
@@ -244,10 +280,19 @@ tabs = st.tabs([
 
 # ----------------- TAB 1: OVERVIEW & DIURNAL PROFILES -----------------
 with tabs[0]:
-    h = hourly[hourly.month.isin(months)]
-    if day != "All":
-        h = h[h.is_weekend == (day == "Weekend")]
-    T = h[["n", "n_f", "sum_speed_f", "sum_flow", "sum_occ", "n_eval", "n_mod", "n_heavy"]].sum()
+    if hourly.empty:
+        render_callout(
+            "No Parquet marts found in <code>dashboard/data/</code> yet. Run the Spark export + ML pipeline "
+            "(<code>run_pipeline.ps1</code> or <code>python src/ml/run_all.py</code>) to populate the dashboard.",
+            kind="info",
+            icon_name="database",
+        )
+        h = pd.DataFrame(columns=["month", "is_weekend", "hour", "n", "n_f", "sum_speed_f", "sum_flow", "sum_occ", "n_eval", "n_mod", "n_heavy"])
+    else:
+        h = hourly[hourly.month.isin(months)]
+        if day != "All":
+            h = h[h.is_weekend == (day == "Weekend")]
+    T = h[["n", "n_f", "sum_speed_f", "sum_flow", "sum_occ", "n_eval", "n_mod", "n_heavy"]].sum() if not h.empty else pd.Series(0.0, index=["n", "n_f", "sum_speed_f", "sum_flow", "sum_occ", "n_eval", "n_mod", "n_heavy"])
 
     valid_readings = int(T.n)
     mean_speed_val = (T.sum_speed_f / T.n_f) if (T.n_f > 0 and pd.notna(T.sum_speed_f)) else 0.0
@@ -322,15 +367,43 @@ with tabs[0]:
         )
 
     with b2_right:
-        ep_total = int(ep_summary["episode_count"].sum()) if (not ep_summary.empty and "episode_count" in ep_summary.columns) else 459372
+        ep_total = int(ep_summary["episode_count"].sum()) if (not ep_summary.empty and "episode_count" in ep_summary.columns) else 0
+        if not h.empty:
+            _hr_g = h.groupby("hour")[["n", "n_f", "sum_flow", "sum_speed_f"]].sum().reset_index()
+            _hr_g["f_mean"] = mean(_hr_g["sum_flow"], _hr_g["n"])
+            _hr_g["s_mean"] = mean(_hr_g["sum_speed_f"], _hr_g["n_f"])
+            _pk_f_row = _hr_g.loc[_hr_g["f_mean"].idxmax()]
+            _pk_f_val = f"{_pk_f_row['f_mean']:.1f}"
+            _pk_f_lbl = f"{int(_pk_f_row['hour']):02d}:00 Peak Flow (veh/h)"
+
+            _valid_s = _hr_g[_hr_g["n_f"] > 0]
+            if not _valid_s.empty:
+                _min_s_row = _valid_s.loc[_valid_s["s_mean"].idxmin()]
+                _min_s_val = f"{_min_s_row['s_mean']:.1f}"
+                _min_s_lbl = f"{int(_min_s_row['hour']):02d}:00 Lowest Speed (km/h)"
+            else:
+                _min_s_val, _min_s_lbl = "N/A", "Lowest Speed (km/h)"
+        else:
+            _pk_f_val, _pk_f_lbl = "0.0", "Peak Flow (veh/h)"
+            _min_s_val, _min_s_lbl = "0.0", "Lowest Speed (km/h)"
+
+        _aug_val = "N/A"
+        if not hourly.empty and (hourly["month"] == 8).any() and (hourly["month"] == 10).any():
+            _aug_s = hourly[hourly["month"] == 8]
+            _oct_s = hourly[hourly["month"] == 10]
+            _aug_h = float(_aug_s["n_heavy"].sum()) / max(float(_aug_s["n_eval"].sum()), 1.0)
+            _oct_h = float(_oct_s["n_heavy"].sum()) / max(float(_oct_s["n_eval"].sum()), 1.0)
+            if _aug_h > 0:
+                _aug_val = f"-{_oct_h / _aug_h:.1f}x"
+
         render_bento_activity_strip(
             title="Key Network Highlights",
-            subtitle="Verified 2024 Madrid telemetry milestones",
+            subtitle="Dynamically computed from active filter window",
             items=[
-                {"direction": "up", "value": "428.8", "label": "08:00 Peak Flow (veh/h)"},
-                {"direction": "down", "value": "62.5", "label": "19:00 Peak Speed (km/h)"},
+                {"direction": "up", "value": _pk_f_val, "label": _pk_f_lbl},
+                {"direction": "down", "value": _min_s_val, "label": _min_s_lbl},
                 {"direction": "up", "value": f"{ep_total:,}", "label": "Congestion Episodes"},
-                {"direction": "down", "value": "-15.4x", "label": "August Heavy Drop"},
+                {"direction": "down", "value": _aug_val, "label": "August vs Oct Heavy Drop"},
             ],
         )
 
@@ -342,83 +415,84 @@ with tabs[0]:
         icon_name="clock",
     )
 
-    g = h.groupby("hour")[["n", "n_f", "sum_speed_f", "sum_flow", "sum_occ"]].sum().reset_index()
-    g["Mean flow (veh/h)"] = mean(g.sum_flow, g.n)
-    g["Mean speed (km/h)"] = mean(g.sum_speed_f, g.n_f)
+    if not h.empty:
+        g = h.groupby("hour")[["n", "n_f", "sum_speed_f", "sum_flow", "sum_occ"]].sum().reset_index()
+        g["Mean flow (veh/h)"] = mean(g.sum_flow, g.n)
+        g["Mean speed (km/h)"] = mean(g.sum_speed_f, g.n_f)
 
-    fig_diurnal = make_subplots(specs=[[{"secondary_y": True}]])
-    fig_diurnal.add_trace(
-        go.Scatter(
-            x=g["hour"],
-            y=g["Mean flow (veh/h)"],
-            name="Mean Flow (veh/h)",
-            mode="lines+markers",
-            line=dict(color=PALETTE_PRIMARY, width=2.5),
-            marker=dict(size=6),
-        ),
-        secondary_y=False,
-    )
-    fig_diurnal.add_trace(
-        go.Scatter(
-            x=g["hour"],
-            y=g["Mean speed (km/h)"],
-            name="Mean Speed (km/h)",
-            mode="lines+markers",
-            line=dict(color=PALETTE_DANGER, width=2.5, dash="dot"),
-            marker=dict(size=6),
-        ),
-        secondary_y=True,
-    )
-    style_plot(fig_diurnal, height=360, title="Hourly Diurnal Traffic Profile: Flow vs Speed (Filtered Window)")
-    fig_diurnal.update_xaxes(title_text="Hour of Day", dtick=2)
-    fig_diurnal.update_yaxes(title_text="Mean Flow (veh/h)", secondary_y=False)
-    fig_diurnal.update_yaxes(title_text="Mean Speed (km/h)", secondary_y=True, showgrid=False)
-    st.plotly_chart(fig_diurnal, width="stretch")
-    render_chart_description(
-        "Dual-axis 24-hour profile showing how vehicle flow (veh/h) peaks during morning (08:00) and evening (19:00) rush hours "
-        "while operational speed (km/h) dips inversely under commuter demand."
-    )
-
-    col_m1, col_m2 = st.columns(2)
-    with col_m1:
-        m = h.groupby("month")[["n", "sum_flow", "sum_speed_f", "n_f"]].sum().reset_index()
-        m["Mean flow"] = mean(m.sum_flow, m.n)
-        fig_monthly = px.bar(
-            m,
-            x="month",
-            y="Mean flow",
-            color="Mean flow",
-            color_continuous_scale=SCALE_FLOW,
-            labels={"month": "Month of Year", "Mean flow": "Mean Flow (veh/h)"},
+        fig_diurnal = make_subplots(specs=[[{"secondary_y": True}]])
+        fig_diurnal.add_trace(
+            go.Scatter(
+                x=g["hour"],
+                y=g["Mean flow (veh/h)"],
+                name="Mean Flow (veh/h)",
+                mode="lines+markers",
+                line=dict(color=PALETTE_PRIMARY, width=2.5),
+                marker=dict(size=6),
+            ),
+            secondary_y=False,
         )
-        style_plot(fig_monthly, height=320, title="Monthly Mean Traffic Flow (veh/h)")
-        fig_monthly.update_xaxes(dtick=1)
-        st.plotly_chart(fig_monthly, width="stretch")
+        fig_diurnal.add_trace(
+            go.Scatter(
+                x=g["hour"],
+                y=g["Mean speed (km/h)"],
+                name="Mean Speed (km/h)",
+                mode="lines+markers",
+                line=dict(color=PALETTE_DANGER, width=2.5, dash="dot"),
+                marker=dict(size=6),
+            ),
+            secondary_y=True,
+        )
+        style_plot(fig_diurnal, height=360, title="Hourly Diurnal Traffic Profile: Flow vs Speed (Filtered Window)")
+        fig_diurnal.update_xaxes(title_text="Hour of Day", dtick=2)
+        fig_diurnal.update_yaxes(title_text="Mean Flow (veh/h)", secondary_y=False)
+        fig_diurnal.update_yaxes(title_text="Mean Speed (km/h)", secondary_y=True, showgrid=False)
+        st.plotly_chart(fig_diurnal, width="stretch")
         render_chart_description(
-            "Tracks average hourly vehicle volume across the selected months, highlighting the August holiday drop and autumn surge."
+            "Dual-axis 24-hour profile showing how vehicle flow (veh/h) peaks during morning (08:00) and evening (19:00) rush hours "
+            "while operational speed (km/h) dips inversely under commuter demand."
         )
 
-    with col_m2:
-        h_all_days = hourly[hourly.month.isin(months)]
-        if not h_all_days.empty:
-            d = h_all_days.groupby(["is_weekend", "hour"])[["n", "sum_flow"]].sum().reset_index()
-            d["Mean flow"] = mean(d.sum_flow, d.n)
-            d["Schedule"] = d.is_weekend.map({True: "Weekend", False: "Weekday"})
-            fig_dt = px.line(
-                d,
-                x="hour",
+        col_m1, col_m2 = st.columns(2)
+        with col_m1:
+            m = h.groupby("month")[["n", "sum_flow", "sum_speed_f", "n_f"]].sum().reset_index()
+            m["Mean flow"] = mean(m.sum_flow, m.n)
+            fig_monthly = px.bar(
+                m,
+                x="month",
                 y="Mean flow",
-                color="Schedule",
-                markers=True,
-                color_discrete_sequence=[PALETTE_PRIMARY, PALETTE_SECONDARY],
-                labels={"hour": "Hour of Day", "Mean flow": "Mean Flow (veh/h)"},
+                color="Mean flow",
+                color_continuous_scale=SCALE_FLOW,
+                labels={"month": "Month of Year", "Mean flow": "Mean Flow (veh/h)"},
             )
-            style_plot(fig_dt, height=320, title="Weekday Commuter Peak vs Weekend Volume (Filtered Months)")
-            fig_dt.update_xaxes(dtick=2)
-            st.plotly_chart(fig_dt, width="stretch")
+            style_plot(fig_monthly, height=320, title="Monthly Mean Traffic Flow (veh/h)")
+            fig_monthly.update_xaxes(dtick=1)
+            st.plotly_chart(fig_monthly, width="stretch")
             render_chart_description(
-                "Compares the bimodal weekday commuter curve against the unimodal midday weekend traffic profile."
+                "Tracks average hourly vehicle volume across the selected months, highlighting the August holiday drop and autumn surge."
             )
+
+        with col_m2:
+            h_all_days = hourly[hourly.month.isin(months)]
+            if not h_all_days.empty:
+                d = h_all_days.groupby(["is_weekend", "hour"])[["n", "sum_flow"]].sum().reset_index()
+                d["Mean flow"] = mean(d.sum_flow, d.n)
+                d["Schedule"] = d.is_weekend.map({True: "Weekend", False: "Weekday"})
+                fig_dt = px.line(
+                    d,
+                    x="hour",
+                    y="Mean flow",
+                    color="Schedule",
+                    markers=True,
+                    color_discrete_sequence=[PALETTE_PRIMARY, PALETTE_SECONDARY],
+                    labels={"hour": "Hour of Day", "Mean flow": "Mean Flow (veh/h)"},
+                )
+                style_plot(fig_dt, height=320, title="Weekday Commuter Peak vs Weekend Volume (Filtered Months)")
+                fig_dt.update_xaxes(dtick=2)
+                st.plotly_chart(fig_dt, width="stretch")
+                render_chart_description(
+                    "Compares the bimodal weekday commuter curve against the unimodal midday weekend traffic profile."
+                )
 
     # Day-of-week x Hour Heatmap (uses dow_hour.parquet)
     if not dh.empty:
@@ -596,16 +670,33 @@ with tabs[0]:
     else:
         render_callout(f"No sensors satisfy the threshold of ≥ {min_eval:,} evaluated readings in the selected month window. Adjust the sidebar slider.", kind="alert", icon_name="alert-circle")
 
-# ----------------- TAB 2: COMPLEX QUERY LAB -----------------
+# ----------------- TAB 2: PREDICTIONS & FORECASTING -----------------
 with tabs[1]:
+    sub_fc = st.tabs([
+        "Short-Term & Macro Forecast",
+        "Virtual Speed Map (100% Network)",
+        "Archetypes, Spillback & TTI",
+        "What-If Policy Simulator",
+    ])
+    with sub_fc[0]:
+        render_short_term_forecast_view(forecast_horizons, daily_forecast, forecast_metrics)
+    with sub_fc[1]:
+        render_virtual_speed_view(virtual_net, virtual_metrics, sensor_limit)
+    with sub_fc[2]:
+        render_clustering_and_spillback_view(sensor_clusters, cluster_profiles, spillback_edges, corridor_metrics, sensor_limit)
+    with sub_fc[3]:
+        render_what_if_simulator_view(cap, virtual_net, corridor_metrics)
+
+# ----------------- TAB 3: COMPLEX QUERY LAB -----------------
+with tabs[2]:
     render_complex_query_lab(BASE_DIR, D)
 
-# ----------------- TAB 3: SOLUTION DESIGN & RUBRIC -----------------
-with tabs[2]:
+# ----------------- TAB 4: SOLUTION DESIGN & RUBRIC -----------------
+with tabs[3]:
     render_rubric_view()
 
-# ----------------- TAB 4: CONGESTION INTELLIGENCE -----------------
-with tabs[3]:
+# ----------------- TAB 5: CONGESTION INTELLIGENCE -----------------
+with tabs[4]:
     sub_tabs = st.tabs(["Persistent Bottlenecks", "Hotspot Evolution & Map", "Congestion Calendar"])
     with sub_tabs[0]:
         if not ep_summary.empty:
@@ -619,12 +710,12 @@ with tabs[3]:
             render_callout("Monthly sensor spatial dataset is currently unavailable.", kind="info")
     with sub_tabs[2]:
         if not daily.empty:
-            render_congestion_calendar_view(daily, months)
+            render_congestion_calendar_view(daily, months, calendar_impact=calendar_impact)
         else:
             render_callout("Daily congestion calendar dataset is currently unavailable.", kind="info")
 
-# ----------------- TAB 5: ROAD PERFORMANCE -----------------
-with tabs[4]:
+# ----------------- TAB 6: ROAD PERFORMANCE -----------------
+with tabs[5]:
     sub_perf = st.tabs(["Capacity Utilization", "Traffic Efficiency Index", "Comparison Engine"])
     with sub_perf[0]:
         if not cap.empty:
@@ -642,8 +733,8 @@ with tabs[4]:
         else:
             render_callout("District comparison dataset is currently unavailable.", kind="info")
 
-# ----------------- TAB 6: ANOMALY DETECTION -----------------
-with tabs[5]:
+# ----------------- TAB 7: ANOMALY DETECTION -----------------
+with tabs[6]:
     sub_anom = st.tabs(["Rule-Based Anomaly Detection", "Automated Insights"])
     with sub_anom[0]:
         if not anom.empty:
@@ -656,22 +747,22 @@ with tabs[5]:
         else:
             render_callout("Insufficient summary datasets for automated insights generation.", kind="info")
 
-# ----------------- TAB 7: SENSOR HEALTH -----------------
-with tabs[6]:
+# ----------------- TAB 8: SENSOR HEALTH -----------------
+with tabs[7]:
     if not health.empty:
-        render_sensor_health_view(health, sensor_limit)
+        render_sensor_health_view(health, sensor_limit, sensor_drift=sensor_drift)
     else:
         render_callout("Sensor health dataset is currently unavailable.", kind="info")
 
-# ----------------- TAB 8: PERFORMANCE LAB -----------------
-with tabs[7]:
+# ----------------- TAB 9: PERFORMANCE LAB -----------------
+with tabs[8]:
     if not bench.empty:
         render_performance_lab_view(bench)
     else:
         render_callout("Benchmark dataset is currently unavailable.", kind="info")
 
-# ----------------- TAB 9: OBSERVATIONS & REPORT -----------------
-with tabs[8]:
+# ----------------- TAB 10: OBSERVATIONS & REPORT -----------------
+with tabs[9]:
     render_section_title(
         "Empirical Research Findings & Methodology",
         "Comprehensive synthesis of verified dataset characteristics, analytical derivations, and infrastructure behavior.",

@@ -271,7 +271,7 @@ def render_hotspot_evolution_view(sm: pd.DataFrame, ep_summary: pd.DataFrame, mo
 # ==============================================================================
 # 3. CONGESTION CALENDAR VIEW
 # ==============================================================================
-def render_congestion_calendar_view(daily: pd.DataFrame, months: list):
+def render_congestion_calendar_view(daily: pd.DataFrame, months: list, calendar_impact: pd.DataFrame = None):
     render_section_title(
         "Network Congestion Calendar",
         "Daily Madrid traffic intensity heatmap across 366 observation days of 2024.",
@@ -337,6 +337,32 @@ def render_congestion_calendar_view(daily: pd.DataFrame, months: list):
         kind="note",
         icon_name="info",
     )
+
+    if calendar_impact is not None and not calendar_impact.empty and "calendar_regime" in calendar_impact.columns:
+        ci = calendar_impact[calendar_impact["month"].isin(months)].copy()
+        if not ci.empty:
+            reg_sum = (
+                ci.groupby("calendar_regime")
+                .agg(
+                    days=("date", "count"),
+                    mean_cong_pct=("pct_congested", "mean"),
+                    mean_flow=("mean_flow", "mean"),
+                    mean_speed=("mean_speed", "mean"),
+                )
+                .round(2)
+                .reset_index()
+                .sort_values("mean_cong_pct", ascending=False)
+            )
+            fig_reg = px.bar(
+                reg_sum,
+                x="calendar_regime",
+                y="mean_cong_pct",
+                color="mean_flow",
+                color_continuous_scale=SCALE_FLOW,
+                labels={"calendar_regime": "Madrid Calendar Regime", "mean_cong_pct": "Mean Congestion (%)", "mean_flow": "Flow (veh/h)"},
+            )
+            style_plot(fig_reg, height=300, title="Madrid Calendar & Public Holiday Congestion Comparison")
+            st.plotly_chart(fig_reg, width="stretch")
 
 
 # ==============================================================================
@@ -870,7 +896,7 @@ def render_automated_insights_view(daily: pd.DataFrame, ep_summary: pd.DataFrame
 # ==============================================================================
 # 9. SENSOR HEALTH VIEW
 # ==============================================================================
-def render_sensor_health_view(health: pd.DataFrame, sensor_limit: int):
+def render_sensor_health_view(health: pd.DataFrame, sensor_limit: int, sensor_drift: pd.DataFrame = None):
     render_section_title(
         "Sensor Network Health & Telemetry Quality",
         "Tracks telemetry completeness, missing intervals, and hardware error codes across 4,810 sensors.",
@@ -950,6 +976,20 @@ def render_sensor_health_view(health: pd.DataFrame, sensor_limit: int):
     })
     st.dataframe(table_df, width="stretch")
     _render_csv_download(table_df, "sensor_health_audit.csv", key="dl_health")
+
+    if sensor_drift is not None and not sensor_drift.empty:
+        st.markdown("---")
+        render_section_title(
+            "Early Sensor Drift, Coverage Drop & Stuck-Pace Alerts",
+            "Monthly telemetry shifts flagged before multi-month failures accumulate.",
+            icon_name="alert-triangle",
+        )
+        drift_types = sorted(sensor_drift["drift_type"].dropna().unique().tolist())
+        sel_dt = st.multiselect("Drift Alert Type", drift_types, default=drift_types, key="health_drift_filter")
+        d_sub = sensor_drift[sensor_drift["drift_type"].isin(sel_dt)].head(sensor_limit)
+        if not d_sub.empty:
+            st.dataframe(d_sub, width="stretch", hide_index=True)
+            _render_csv_download(d_sub, "sensor_drift_alerts.csv", key="dl_drift")
 
 
 # ==============================================================================

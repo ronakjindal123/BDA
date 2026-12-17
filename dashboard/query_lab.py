@@ -137,6 +137,22 @@ WHERE ABS(a.z_score) >= 3.0
 ORDER BY ABS(a.z_score) DESC
 LIMIT 20;""",
     },
+    "6. Predictive Network: ML-Imputed Speed & Corridor Delay Ranking": {
+        "desc": "Joins ML virtual speed coverage with K-Means road archetypes and corridor TTI/VHD/CO2 impact metrics.",
+        "sql": """SELECT
+    c.osm_name AS corridor,
+    c.district,
+    c.sensor_count,
+    c.tti,
+    c.daily_vhd,
+    c.daily_excess_co2_kg,
+    ROUND(AVG(v.effective_speed), 1) AS avg_effective_speed
+FROM corridor_metrics c
+JOIN virtual_speed_network v ON c.osm_name = v.osm_name
+GROUP BY c.osm_name, c.district, c.sensor_count, c.tti, c.daily_vhd, c.daily_excess_co2_kg
+ORDER BY c.daily_vhd DESC
+LIMIT 15;""",
+    },
 }
 
 
@@ -156,6 +172,12 @@ def _get_live_sqlite_conn(data_dir: str) -> sqlite3.Connection:
         "anomalies",
         "district_month",
         "daily_congestion",
+        "virtual_speed_network",
+        "sensor_clusters",
+        "corridor_metrics",
+        "forecast_horizons",
+        "sensor_drift",
+        "calendar_impact",
     ]
     for tbl in tables:
         path = os.path.join(data_dir, f"{tbl}.parquet")

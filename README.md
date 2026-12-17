@@ -3,12 +3,14 @@
 End-to-end Big Data Analytics project on the **GO-MO** Madrid traffic-sensor
 dataset for the calendar year **2024**. The pipeline uses Python, Spark 3.5 /
 PySpark / Spark SQL, a partitioned Parquet lake (HDFS-ready), MongoDB as a
-serving layer, and Streamlit + Plotly / Matplotlib / Seaborn for the dashboard
-and report figures.
+serving layer, a predictive ML & spatial analytics layer (`src/ml/`), and
+Streamlit + Plotly / Matplotlib / Seaborn for the dashboard and report figures.
 
-No machine learning, regression, clustering or forecasting is used. Congestion
-is a **descriptive, rule-based** label derived from each sensor's own
-free-flow speed and critical occupancy.
+The core rule-based congestion labels (`normal`, `moderate`, `heavy`) remain
+strictly descriptive per sensor's own free-flow speed and critical occupancy,
+while the `src/ml/` layer adds **virtual speed imputation** (401 → 4,810 sensors),
+**15–120 minute & 30-day demand forecasting**, **K-Means corridor archetyping**,
+**spatial spillback & TTI/VHD/CO₂ metrics**, and **early sensor drift detection**.
 
 ---
 
@@ -86,6 +88,7 @@ config/hadoop/                core-site.xml / hdfs-site.xml templates + migratio
 src/common.py                 Spark session bootstrap (bundled JDK11 + winutils)
 src/etl/                      extract_2024.py, clean_validate.py, verify_clean.py
 src/spark_apps/               views, query harness, baseline, congestion, dashboard export
+src/ml/                       virtual speed imputation, forecasting, clustering, spillback, drift
 src/mongo/                    export_to_mongo.py, pipelines.py (M1–M6)
 src/stats/, src/viz/          static figures and maps
 src/benchmark/                bench.py, pandas_memory.py
@@ -146,6 +149,8 @@ python src/spark_apps/run_query.py queries/sql/A*.sql queries/sql/B*.sql
 python src/mongo/export_to_mongo.py
 python src/mongo/pipelines.py
 python src/spark_apps/export_dashboard_data.py
+python scripts/prepare_enhanced_data.py --force
+python src/ml/run_all.py
 streamlit run dashboard/app.py
 ```
 

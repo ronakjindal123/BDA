@@ -1,0 +1,21 @@
+{
+  "n_train_sensor_hours": 9668,
+  "n_train_sensors": 403,
+  "n_total_sensors": 4769,
+  "n_direct_metered_sensors": 401,
+  "n_ml_imputed_sensors": 4368,
+  "cv_folds": 5,
+  "speed_regression_cv": {
+    "mae": 10.013,
+    "rmse": 13.72,
+    "r2": 0.3361,
+    "mape": 18.88
+  },
+  "congestion_hotspot_cv": {
+    "accuracy": 0.8182,
+    "precision": 0.783,
+    "recall": 0.5992,
+    "f1": 0.6788,
+    "roc_auc": 0.8648
+  }
+}

@@ -48,8 +48,12 @@ def main():
     check("sensor count raw == clean",
           raw.select(COL["sensor"]).distinct().count() == t.select("sensor_id").distinct().count(),
           f"{raw.select(COL['sensor']).distinct().count()}")
-    check("sensor count clean == congestion",
-          t.select("sensor_id").distinct().count() == c.select("sensor_id").distinct().count())
+    n_clean_sensors = t.select("sensor_id").distinct().count()
+    n_valid_sensors = tv.select("sensor_id").distinct().count()
+    n_cong_sensors = c.select("sensor_id").distinct().count()
+    check("sensor count valid == congestion",
+          n_valid_sensors == n_cong_sensors,
+          f"{n_valid_sensors} valid vs {n_cong_sensors} congestion ({n_clean_sensors - n_valid_sensors} all-invalid excluded)")
     check("no null keys", t.filter("sensor_id IS NULL OR ts IS NULL").count() == 0)
     check("no duplicate (sensor, ts)",
           n_clean == t.dropDuplicates(["sensor_id", "ts"]).count())

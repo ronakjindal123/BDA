@@ -43,12 +43,27 @@ def main() -> None:
       FROM congestion GROUP BY month, dow, hour""")
 
     save("sensor_hour", f"""
-      SELECT sensor_id, hour, COUNT(*) AS n, {LV}
+      SELECT sensor_id, hour, COUNT(*) AS n,
+             SUM(flow) AS sum_flow, SUM(occupancy) AS sum_occ, {LV}
       FROM congestion GROUP BY sensor_id, hour""")
 
     sm = save("sensor_month", f"""
-      SELECT sensor_id, month, COUNT(*) AS n, {LV}
+      SELECT sensor_id, month, COUNT(*) AS n,
+             SUM(flow) AS sum_flow, SUM(occupancy) AS sum_occ, {LV}
       FROM congestion GROUP BY sensor_id, month""")
+
+    save("sensor_flow_stats", """
+      SELECT sensor_id,
+             COUNT(*) AS n_valid,
+             AVG(flow) AS mean_flow,
+             percentile_approx(flow, 0.95, 2000) AS p95_flow,
+             MAX(flow) AS max_flow,
+             AVG(occupancy) AS mean_occ,
+             percentile_approx(occupancy, 0.95, 2000) AS p95_occ,
+             AVG(CASE WHEN speed > 0 THEN speed END) AS mean_speed,
+             percentile_approx(CASE WHEN speed > 0 THEN speed END, 0.85, 2000) AS p85_speed
+      FROM traffic_valid
+      GROUP BY sensor_id""")
 
     has_geo = ("sensors" in [t.name for t in spark.catalog.listTables()]
                and "lat" in spark.table("sensors").columns)
