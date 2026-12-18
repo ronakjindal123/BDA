@@ -173,6 +173,61 @@ def test_streamlit_app_end_to_end():
     at.radio(key="comp_mode").set_value("Weekday vs Weekend").run()
     assert not at.exception, f"Weekday vs Weekend mode failed: {at.exception}"
 
+    # Traffic Intensity Prediction interactions
+    at.selectbox(key="pred_day_select").set_value("Friday").run()
+    assert not at.exception, f"Prediction day select failed: {at.exception}"
+    at.selectbox(key="pred_hour_select").set_value(18).run()
+    assert not at.exception, f"Prediction hour select failed: {at.exception}"
+
+    # Congestion Classification interactions
+    at.checkbox(key="clf_use_sensor").set_value(False).run()
+    assert not at.exception, f"Classification manual toggle failed: {at.exception}"
+    at.multiselect(key="clf_net_filter").set_value(["Heavy"]).run()
+    assert not at.exception, f"Classification network filter failed: {at.exception}"
+
+
+def test_prediction_and_classification_logic():
+    """Verify live intensity prediction marts and multiclass congestion classifier."""
+    import json
+    import os
+    from dashboard.prediction_views import _classify_single_vector
+
+    metrics_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "reports", "prediction_metrics.json"))
+    assert os.path.exists(metrics_path), "prediction_metrics.json must exist"
+    with open(metrics_path, encoding="utf-8") as fh:
+        metrics = json.load(fh)
+
+    int_r2 = metrics["intensity_prediction"]["test_metrics"]["r2"]
+    assert int_r2 > 0.85, f"Expected strong out-of-sample R2, got {int_r2}"
+    clf_acc = metrics["congestion_classification"]["test_metrics"]["accuracy"]
+    assert clf_acc > 0.70, f"Expected strong classification accuracy, got {clf_acc}"
+
+    model = metrics["congestion_classification"]["model"]
+    lbl0, probs0 = _classify_single_vector(model, 0.0, 0.0, 3, 1, 2.0, 50.0, 3600.0, 0.0)
+    assert lbl0 == "No Traffic"
+
+    lbl_norm, probs_norm = _classify_single_vector(model, 180.0, 3.0, 14, 3, 2.0, 50.0, 3600.0, 0.0)
+    assert lbl_norm in {"Normal", "Moderate", "Heavy"}
+    assert abs(sum(probs_norm.values()) - 100.0) <= 0.3
+
+    lbl_heavy, probs_heavy = _classify_single_vector(model, 2800.0, 48.0, 8, 1, 2.0, 50.0, 3600.0, 0.0)
+    assert lbl_heavy == "Heavy", f"High flow + 48% occupancy should classify Heavy, got {lbl_heavy}"
+
+
+def test_madrid_map_lock():
+    """Verify Madrid map figures lock center, bounds, and uirevision."""
+    import plotly.express as px
+    from dashboard.theme import MADRID_MAP_BOUNDS, MADRID_MAP_CENTER, lock_madrid_map
+
+    df = pd.DataFrame({"lat": [40.4168], "lon": [-3.7038], "val": [10.0]})
+    fig = px.scatter_map(df, lat="lat", lon="lon", color="val")
+    lock_madrid_map(fig, height=440, title="Madrid Test", zoom=11.0)
+    assert fig.layout.map.center.lat == MADRID_MAP_CENTER["lat"]
+    assert fig.layout.map.center.lon == MADRID_MAP_CENTER["lon"]
+    assert fig.layout.map.bounds.west == MADRID_MAP_BOUNDS["west"]
+    assert fig.layout.map.bounds.east == MADRID_MAP_BOUNDS["east"]
+    assert fig.layout.uirevision == "madrid-map"
+
 
 if __name__ == "__main__":
     test_persistence_duration_conversion()
@@ -182,5 +237,7 @@ if __name__ == "__main__":
     test_sensor_limit_and_filtering()
     test_comparison_merge_alignment()
     test_style_plot_preserves_yaxis_category_and_reverse()
+    test_prediction_and_classification_logic()
+    test_madrid_map_lock()
     test_streamlit_app_end_to_end()
     print("All analytical and sensor limit tests PASSED!")

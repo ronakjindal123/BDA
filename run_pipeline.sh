@@ -44,7 +44,7 @@ python src/mongo/export_to_mongo.py
 python src/mongo/pipelines.py
 python src/spark_apps/export_dashboard_data.py
 python scripts/prepare_enhanced_data.py --force
-python src/ml/run_all.py
+python src/spark_apps/build_prediction_marts.py
 
 python src/stats/plot_stats.py
 python src/viz/plot_temporal.py

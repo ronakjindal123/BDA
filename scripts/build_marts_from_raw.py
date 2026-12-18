@@ -734,12 +734,7 @@ def main() -> None:
     ped.build_capacity_and_efficiency()
     ped.build_anomalies()
     ped.build_benchmarks()
-
-    _log("Running src/ml/run_all.py (virtual speed, forecasting, clustering, spillback, drift)...")
-    from src.ml.run_all import main as run_ml
-
-    run_ml(data_dir=DASHBOARD_DATA, reports_dir=REPORTS)
-    _log("ALL REAL 2024 GO-MO MARTS & PREDICTIONS BUILT SUCCESSFULLY!")
+    _log("ALL REAL 2024 GO-MO MARTS BUILT SUCCESSFULLY!")
 
 
 if __name__ == "__main__":

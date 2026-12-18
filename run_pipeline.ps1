@@ -36,7 +36,7 @@ Run "src/mongo/export_to_mongo.py"
 Run "src/mongo/pipelines.py"
 Run "src/spark_apps/export_dashboard_data.py"
 Run "scripts/prepare_enhanced_data.py"
-Run "src/ml/run_all.py"
+Run "src/spark_apps/build_prediction_marts.py"
 
 Run "src/stats/plot_stats.py"
 Run "src/viz/plot_temporal.py"

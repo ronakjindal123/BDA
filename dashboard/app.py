@@ -44,11 +44,9 @@ from dashboard.theme import (
 try:
     from dashboard.query_lab import render_complex_query_lab
     from dashboard.rubric_view import render_rubric_view
-    from dashboard.forecast_views import (
-        render_short_term_forecast_view,
-        render_virtual_speed_view,
-        render_clustering_and_spillback_view,
-        render_what_if_simulator_view,
+    from dashboard.prediction_views import (
+        render_traffic_intensity_prediction_view,
+        render_traffic_congestion_classification_view,
     )
     from dashboard.views import (
         render_persistence_view,
@@ -65,11 +63,9 @@ try:
 except ModuleNotFoundError:
     from query_lab import render_complex_query_lab
     from rubric_view import render_rubric_view
-    from forecast_views import (
-        render_short_term_forecast_view,
-        render_virtual_speed_view,
-        render_clustering_and_spillback_view,
-        render_what_if_simulator_view,
+    from prediction_views import (
+        render_traffic_intensity_prediction_view,
+        render_traffic_congestion_classification_view,
     )
     from views import (
         render_persistence_view,
@@ -136,18 +132,12 @@ anom = load("anomalies")
 bench = load("benchmarks")
 dm = load("district_month")
 
-# Load predictive & enrichment tables
-virtual_net = load("virtual_speed_network")
-forecast_horizons = load("forecast_horizons")
-daily_forecast = load("daily_forecast")
-sensor_clusters = load("sensor_clusters")
-cluster_profiles = load("cluster_profiles")
-spillback_edges = load("spillback_edges")
-corridor_metrics = load("corridor_metrics")
-sensor_drift = load("sensor_drift")
-calendar_impact = load("calendar_impact")
-virtual_metrics = load_json("virtual_speed_metrics.json")
-forecast_metrics = load_json("forecast_metrics.json")
+# Load prediction & classification tables
+pred_dow = load("prediction_sensor_dow")
+int_test_sample = load("intensity_test_sample")
+clf_eval = load("congestion_clf_eval")
+net_clf = load("network_sensor_classification")
+pred_metrics = load_json("prediction_metrics.json")
 
 # ----------------- SIDEBAR FILTERS & CONTROLS -----------------
 leaf_svg = lucide_icon("leaf", size=18, color="#FFFFFF")
@@ -267,7 +257,8 @@ render_ochre_header(
 # ----------------- MAIN NAVIGATION -----------------
 tabs = st.tabs([
     "Overview",
-    "Predictions & Forecasting",
+    "Traffic Intensity Prediction",
+    "Congestion Classification",
     "Complex Query Lab",
     "Solution Design & Rubric",
     "Congestion Intelligence",
@@ -282,8 +273,8 @@ tabs = st.tabs([
 with tabs[0]:
     if hourly.empty:
         render_callout(
-            "No Parquet marts found in <code>dashboard/data/</code> yet. Run the Spark export + ML pipeline "
-            "(<code>run_pipeline.ps1</code> or <code>python src/ml/run_all.py</code>) to populate the dashboard.",
+            "No Parquet marts found in <code>dashboard/data/</code> yet. Run the Spark export "
+            "(<code>run_pipeline.ps1</code> or <code>python src/spark_apps/export_dashboard_data.py</code>) to populate the dashboard.",
             kind="info",
             icon_name="database",
         )
@@ -670,33 +661,24 @@ with tabs[0]:
     else:
         render_callout(f"No sensors satisfy the threshold of ≥ {min_eval:,} evaluated readings in the selected month window. Adjust the sidebar slider.", kind="alert", icon_name="alert-circle")
 
-# ----------------- TAB 2: PREDICTIONS & FORECASTING -----------------
+# ----------------- TAB 2: TRAFFIC INTENSITY PREDICTION -----------------
 with tabs[1]:
-    sub_fc = st.tabs([
-        "Short-Term & Macro Forecast",
-        "Virtual Speed Map (100% Network)",
-        "Archetypes, Spillback & TTI",
-        "What-If Policy Simulator",
-    ])
-    with sub_fc[0]:
-        render_short_term_forecast_view(forecast_horizons, daily_forecast, forecast_metrics)
-    with sub_fc[1]:
-        render_virtual_speed_view(virtual_net, virtual_metrics, sensor_limit)
-    with sub_fc[2]:
-        render_clustering_and_spillback_view(sensor_clusters, cluster_profiles, spillback_edges, corridor_metrics, sensor_limit)
-    with sub_fc[3]:
-        render_what_if_simulator_view(cap, virtual_net, corridor_metrics)
+    render_traffic_intensity_prediction_view(pred_dow, cap, int_test_sample, pred_metrics)
 
-# ----------------- TAB 3: COMPLEX QUERY LAB -----------------
+# ----------------- TAB 3: CONGESTION CLASSIFICATION -----------------
 with tabs[2]:
+    render_traffic_congestion_classification_view(clf_eval, net_clf, cap, pred_dow, pred_metrics, sensor_limit)
+
+# ----------------- TAB 4: COMPLEX QUERY LAB -----------------
+with tabs[3]:
     render_complex_query_lab(BASE_DIR, D)
 
-# ----------------- TAB 4: SOLUTION DESIGN & RUBRIC -----------------
-with tabs[3]:
+# ----------------- TAB 5: SOLUTION DESIGN & RUBRIC -----------------
+with tabs[4]:
     render_rubric_view()
 
-# ----------------- TAB 5: CONGESTION INTELLIGENCE -----------------
-with tabs[4]:
+# ----------------- TAB 6: CONGESTION INTELLIGENCE -----------------
+with tabs[5]:
     sub_tabs = st.tabs(["Persistent Bottlenecks", "Hotspot Evolution & Map", "Congestion Calendar"])
     with sub_tabs[0]:
         if not ep_summary.empty:
@@ -710,12 +692,12 @@ with tabs[4]:
             render_callout("Monthly sensor spatial dataset is currently unavailable.", kind="info")
     with sub_tabs[2]:
         if not daily.empty:
-            render_congestion_calendar_view(daily, months, calendar_impact=calendar_impact)
+            render_congestion_calendar_view(daily, months)
         else:
             render_callout("Daily congestion calendar dataset is currently unavailable.", kind="info")
 
-# ----------------- TAB 6: ROAD PERFORMANCE -----------------
-with tabs[5]:
+# ----------------- TAB 7: ROAD PERFORMANCE -----------------
+with tabs[6]:
     sub_perf = st.tabs(["Capacity Utilization", "Traffic Efficiency Index", "Comparison Engine"])
     with sub_perf[0]:
         if not cap.empty:
@@ -733,8 +715,8 @@ with tabs[5]:
         else:
             render_callout("District comparison dataset is currently unavailable.", kind="info")
 
-# ----------------- TAB 7: ANOMALY DETECTION -----------------
-with tabs[6]:
+# ----------------- TAB 8: ANOMALY DETECTION -----------------
+with tabs[7]:
     sub_anom = st.tabs(["Rule-Based Anomaly Detection", "Automated Insights"])
     with sub_anom[0]:
         if not anom.empty:
@@ -747,22 +729,22 @@ with tabs[6]:
         else:
             render_callout("Insufficient summary datasets for automated insights generation.", kind="info")
 
-# ----------------- TAB 8: SENSOR HEALTH -----------------
-with tabs[7]:
+# ----------------- TAB 9: SENSOR HEALTH -----------------
+with tabs[8]:
     if not health.empty:
-        render_sensor_health_view(health, sensor_limit, sensor_drift=sensor_drift)
+        render_sensor_health_view(health, sensor_limit)
     else:
         render_callout("Sensor health dataset is currently unavailable.", kind="info")
 
-# ----------------- TAB 9: PERFORMANCE LAB -----------------
-with tabs[8]:
+# ----------------- TAB 10: PERFORMANCE LAB -----------------
+with tabs[9]:
     if not bench.empty:
         render_performance_lab_view(bench)
     else:
         render_callout("Benchmark dataset is currently unavailable.", kind="info")
 
-# ----------------- TAB 10: OBSERVATIONS & REPORT -----------------
-with tabs[9]:
+# ----------------- TAB 11: OBSERVATIONS & REPORT -----------------
+with tabs[10]:
     render_section_title(
         "Empirical Research Findings & Methodology",
         "Comprehensive synthesis of verified dataset characteristics, analytical derivations, and infrastructure behavior.",

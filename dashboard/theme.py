@@ -1025,6 +1025,36 @@ def style_plot(fig: go.Figure, height: int = 380, title: str = None) -> go.Figur
     return fig
 
 
+MADRID_MAP_CENTER = {"lat": 40.4168, "lon": -3.7038}
+MADRID_MAP_BOUNDS = {"west": -3.86, "east": -3.52, "south": 40.31, "north": 40.55}
+MADRID_MAP_CONFIG = {"scrollZoom": False, "displayModeBar": True}
+
+
+def lock_madrid_map(fig: go.Figure, height: int = 480, title: str = None, zoom: float = 11.0) -> go.Figure:
+    """Lock a Plotly scatter_map strictly to Madrid center & bounds and prevent scroll-drift."""
+    font_family = "Plus Jakarta Sans, Inter, -apple-system, BlinkMacSystemFont, sans-serif"
+    layout_kw = dict(
+        height=height,
+        margin=dict(l=0, r=0, t=38 if title else 8, b=0),
+        uirevision="madrid-map",
+        map=dict(
+            style="carto-positron",
+            center=MADRID_MAP_CENTER,
+            zoom=zoom,
+            bounds=MADRID_MAP_BOUNDS,
+        ),
+    )
+    if title:
+        layout_kw["title"] = dict(
+            text=title,
+            font=dict(family=font_family, size=13.5, color="#18201B", weight=600),
+            x=0.01,
+            y=0.98,
+        )
+    fig.update_layout(**layout_kw)
+    return fig
+
+
 # ==============================================================================
 # 4. REUSABLE UI BLOCKS
 # ==============================================================================

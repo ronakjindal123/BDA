@@ -11,6 +11,10 @@ import streamlit as st
 from dashboard.theme import (
     lucide_icon,
     style_plot,
+    lock_madrid_map,
+    MADRID_MAP_CENTER,
+    MADRID_MAP_BOUNDS,
+    MADRID_MAP_CONFIG,
     render_section_title,
     render_callout,
     render_chart_description,
@@ -215,7 +219,10 @@ def render_hotspot_evolution_view(sm: pd.DataFrame, ep_summary: pd.DataFrame, mo
     top_hotspots["marker_size"] = top_hotspots[metric_col].fillna(0).clip(lower=0.5)
 
     if "lat" in top_hotspots.columns and top_hotspots["lat"].notna().any():
-        map_data = top_hotspots[top_hotspots["lat"].notna() & top_hotspots["lon"].notna()].copy()
+        map_data = top_hotspots[
+            top_hotspots["lat"].between(MADRID_MAP_BOUNDS["south"], MADRID_MAP_BOUNDS["north"])
+            & top_hotspots["lon"].between(MADRID_MAP_BOUNDS["west"], MADRID_MAP_BOUNDS["east"])
+        ].copy()
         fig = px.scatter_map(
             map_data,
             lat="lat",
@@ -233,20 +240,17 @@ def render_hotspot_evolution_view(sm: pd.DataFrame, ep_summary: pd.DataFrame, mo
                 "marker_size": False,
             },
             color_continuous_scale=SCALE_CONGESTION,
-            zoom=11.2,
+            center=MADRID_MAP_CENTER,
+            zoom=11.0,
             map_style="carto-positron",
         )
-        fig.update_layout(
-            margin=dict(l=0, r=0, t=36, b=0),
+        lock_madrid_map(
+            fig,
             height=540,
-            title=dict(
-                text=f"Madrid Spatial Bottlenecks: {rank_metric} ({month_slider})",
-                font=dict(family="Inter, sans-serif", size=13.5, color="#0F172A", weight=600),
-                x=0.01,
-                y=0.98,
-            ),
+            title=f"Madrid Spatial Bottlenecks: {rank_metric} ({month_slider})",
+            zoom=11.0,
         )
-        st.plotly_chart(fig, width="stretch")
+        st.plotly_chart(fig, width="stretch", config=MADRID_MAP_CONFIG)
         render_chart_description(
             "Geospatial map of Madrid traffic stations sized and colored by congestion or heavy-gridlock intensity "
             "within the selected month window, highlighting M-30 and central arterial clusters."
@@ -271,7 +275,7 @@ def render_hotspot_evolution_view(sm: pd.DataFrame, ep_summary: pd.DataFrame, mo
 # ==============================================================================
 # 3. CONGESTION CALENDAR VIEW
 # ==============================================================================
-def render_congestion_calendar_view(daily: pd.DataFrame, months: list, calendar_impact: pd.DataFrame = None):
+def render_congestion_calendar_view(daily: pd.DataFrame, months: list):
     render_section_title(
         "Network Congestion Calendar",
         "Daily Madrid traffic intensity heatmap across 366 observation days of 2024.",
@@ -337,32 +341,6 @@ def render_congestion_calendar_view(daily: pd.DataFrame, months: list, calendar_
         kind="note",
         icon_name="info",
     )
-
-    if calendar_impact is not None and not calendar_impact.empty and "calendar_regime" in calendar_impact.columns:
-        ci = calendar_impact[calendar_impact["month"].isin(months)].copy()
-        if not ci.empty:
-            reg_sum = (
-                ci.groupby("calendar_regime")
-                .agg(
-                    days=("date", "count"),
-                    mean_cong_pct=("pct_congested", "mean"),
-                    mean_flow=("mean_flow", "mean"),
-                    mean_speed=("mean_speed", "mean"),
-                )
-                .round(2)
-                .reset_index()
-                .sort_values("mean_cong_pct", ascending=False)
-            )
-            fig_reg = px.bar(
-                reg_sum,
-                x="calendar_regime",
-                y="mean_cong_pct",
-                color="mean_flow",
-                color_continuous_scale=SCALE_FLOW,
-                labels={"calendar_regime": "Madrid Calendar Regime", "mean_cong_pct": "Mean Congestion (%)", "mean_flow": "Flow (veh/h)"},
-            )
-            style_plot(fig_reg, height=300, title="Madrid Calendar & Public Holiday Congestion Comparison")
-            st.plotly_chart(fig_reg, width="stretch")
 
 
 # ==============================================================================
@@ -896,7 +874,7 @@ def render_automated_insights_view(daily: pd.DataFrame, ep_summary: pd.DataFrame
 # ==============================================================================
 # 9. SENSOR HEALTH VIEW
 # ==============================================================================
-def render_sensor_health_view(health: pd.DataFrame, sensor_limit: int, sensor_drift: pd.DataFrame = None):
+def render_sensor_health_view(health: pd.DataFrame, sensor_limit: int):
     render_section_title(
         "Sensor Network Health & Telemetry Quality",
         "Tracks telemetry completeness, missing intervals, and hardware error codes across 4,810 sensors.",
@@ -976,20 +954,6 @@ def render_sensor_health_view(health: pd.DataFrame, sensor_limit: int, sensor_dr
     })
     st.dataframe(table_df, width="stretch")
     _render_csv_download(table_df, "sensor_health_audit.csv", key="dl_health")
-
-    if sensor_drift is not None and not sensor_drift.empty:
-        st.markdown("---")
-        render_section_title(
-            "Early Sensor Drift, Coverage Drop & Stuck-Pace Alerts",
-            "Monthly telemetry shifts flagged before multi-month failures accumulate.",
-            icon_name="alert-triangle",
-        )
-        drift_types = sorted(sensor_drift["drift_type"].dropna().unique().tolist())
-        sel_dt = st.multiselect("Drift Alert Type", drift_types, default=drift_types, key="health_drift_filter")
-        d_sub = sensor_drift[sensor_drift["drift_type"].isin(sel_dt)].head(sensor_limit)
-        if not d_sub.empty:
-            st.dataframe(d_sub, width="stretch", hide_index=True)
-            _render_csv_download(d_sub, "sensor_drift_alerts.csv", key="dl_drift")
 
 
 # ==============================================================================
